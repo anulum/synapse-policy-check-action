@@ -84,3 +84,43 @@ jobs:
           test "$FAIL_OUTCOME" = failure
           printf '%s' "$PASS_REPORT" | grep -q '"overall": "pass"'
           printf '%s' "$FAIL_REPORT" | grep -q '"overall": "fail"'
+
+  audit:
+    # Every committed lock is audited against the advisory database at every head.
+    # pip-audit skips a pin whose environment marker is false on the running interpreter, so
+    # the legs are the two ends of the supported Python range. tests/test_lock_audit.py pins
+    # these commands and checks that the legs together reach every pin of every lock.
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements/requirements-audit.txt
+      - run: python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner=off -r requirements.txt
+      - run: python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner=off -r .github/requirements/requirements-dev.txt
+      - run: python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner=off -r .github/requirements/requirements-audit.txt
+      - name: A lock with a published advisory fails the audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner=off \
+            -f json -o "$RUNNER_TEMP/advisory-control.json" \
+            -r tests/fixtures/advisory-control.lock || status=$?
+          test "$status" -eq 1
+          python - "$RUNNER_TEMP/advisory-control.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as report:
+              dependencies = json.load(report)["dependencies"]
+          assert [entry["name"] for entry in dependencies] == ["urllib3"], dependencies
+          assert dependencies[0]["vulns"], "the advisory database returned no finding"
+          PY

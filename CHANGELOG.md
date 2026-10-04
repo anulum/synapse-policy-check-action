@@ -23,3 +23,8 @@ Contact: www.anulum.li | protoscience@anulum.li
     longer changes the job's Python or `PATH`.
   - **Opt-in attestation check.** `verify-attestation: "true"` verifies the wheel's GitHub build
     attestation against the release workflow, tag and commit, on GitHub-hosted runners only.
+- A blocking advisory audit of every committed lock in CI (`audit` job, `pip-audit` on Python 3.10
+  and 3.13). `pip-audit` skips a pin whose environment marker is false on the running interpreter,
+  so one Python version audits only part of a universal lock; the two legs together reach every
+  pin, and `tests/test_lock_audit.py` checks that. A control lock with published advisories must
+  fail the audit, which shows that the job can fail and that the advisory database answered.

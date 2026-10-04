@@ -88,6 +88,22 @@ The output `report` holds the JSON decision report. The step's exit status is th
    - the real attestation, including two negative controls;
    - the Action's steps end to end.
 
+## Dependency audit
+
+CI audits every committed lock against the advisory database on each push and pull request to
+`main` (`audit` job). The locks are `requirements.txt`, `.github/requirements/requirements-dev.txt`
+and `.github/requirements/requirements-audit.txt`. A finding fails the job; there is no severity
+threshold.
+
+`pip-audit` skips a pin whose environment marker is false on the interpreter it runs on.
+`requirements.txt` is a universal lock with one `websockets` pin for Python 3.10 and another for
+3.11 and later, so the job runs on Python 3.10 and on 3.13. `tests/test_lock_audit.py` reads the
+locks and fails when a pin is reached by no leg, when a lock has no audit step, or when an audit
+command changes.
+
+To add a lock, commit it and add one audit step for it. To update the audit tool, run the command
+in the first line of `.github/requirements/requirements-audit.txt` with `--upgrade`.
+
 ## Licence
 
 AGPL-3.0-or-later, with a commercial licence available: see `LICENSE`, `LICENSES/` and
