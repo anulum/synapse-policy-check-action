@@ -46,3 +46,10 @@ Contact: www.anulum.li | protoscience@anulum.li
   per-invocation heredoc delimiter instead of a static sentinel.
 - Refresh the pinned advisory-audit tool lock (`.github/requirements/requirements-audit.txt`) to
   resolve published advisories in transitive audit dependencies (`certifi`, `filelock`).
+- Enforce `docs/internal/` and `docs/internal/**` ignore boundaries in `.gitignore` with policy
+  tests verifying no internal operational records are tracked.
+
+### Changed
+
+- Remove the `D103` lint exemption for `tests/*` in `pyproject.toml` and complete NumPy docstrings
+  across all test modules.

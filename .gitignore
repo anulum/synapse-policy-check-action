@@ -4,3 +4,7 @@ __pycache__/
 .pytest_cache/
 *.pyc
 .venv/
+
+# Internal operational surfaces — NEVER commit, NEVER publish, FOREVER private
+docs/internal/
+docs/internal/**

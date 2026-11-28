@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any, cast
 
@@ -22,6 +24,8 @@ LOCK = ROOT / "requirements.txt"
 README = ROOT / "README.md"
 SECURITY = ROOT / "SECURITY.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
+GITIGNORE = ROOT / ".gitignore"
+PYPROJECT = ROOT / "pyproject.toml"
 
 REQUIRED_DISPOSITION_ROWS = (
     "release-workflow",
@@ -116,3 +120,39 @@ def test_unreleased_changelog_records_no_fabricated_release_tag() -> None:
         re.MULTILINE,
     )
     assert headings == ["Unreleased"]
+
+
+def test_docs_internal_is_ignored_without_negation_and_never_tracked() -> None:
+    """Verify ``docs/internal/`` stays ignored in ``.gitignore`` and absent from the Git index."""
+    lines = [line.strip() for line in GITIGNORE.read_text(encoding="utf-8").splitlines()]
+    assert "docs/internal/" in lines
+    assert "docs/internal/**" in lines
+    assert not any(line.startswith("!") and "docs/internal" in line for line in lines)
+
+    tracked = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "--", "docs/internal"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert tracked.stdout.strip() == ""
+
+    for probe in ("docs/internal/TODO.md", "docs/internal/nested/review.md"):
+        ignored = subprocess.run(
+            ["git", "-C", str(ROOT), "check-ignore", "-v", "--no-index", probe],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert ".gitignore:" in ignored.stdout, ignored.stdout
+
+
+def test_pyproject_enforces_strict_typing_and_full_numpy_docstrings() -> None:
+    """Verify ``pyproject.toml`` enforces strict mypy and NumPy docstrings without D exemptions."""
+    config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    ruff_lint = config["tool"]["ruff"]["lint"]
+    assert "D" in ruff_lint["select"]
+    assert ruff_lint["pydocstyle"]["convention"] == "numpy"
+    test_ignores = set(ruff_lint["per-file-ignores"].get("tests/*", ()))
+    assert not any(rule.startswith("D") for rule in test_ignores), test_ignores
+    assert config["tool"]["mypy"]["strict"] is True

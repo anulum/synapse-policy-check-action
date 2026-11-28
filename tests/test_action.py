@@ -292,6 +292,7 @@ class Runner:
     """Run the Action's bash steps against one runner temp directory."""
 
     def __init__(self, temp: Path) -> None:
+        """Initialise runner directories and base environment variables."""
         self.temp = temp
         self.base_env = {
             "PATH": os.environ["PATH"],

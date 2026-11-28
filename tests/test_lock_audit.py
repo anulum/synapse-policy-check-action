@@ -57,6 +57,7 @@ PIN = re.compile(
 
 
 def _tracked() -> list[str]:
+    """Return every Git-tracked relative path in the repository."""
     listed = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True
     )
@@ -119,18 +120,22 @@ def _reached(marker: str | None, legs: list[str]) -> bool:
 
 
 def _workflow() -> dict[Any, Any]:
+    """Load and return the parsed CI workflow mapping."""
     return cast("dict[Any, Any]", yaml.safe_load(WORKFLOW.read_text(encoding="utf-8")))
 
 
 def _job() -> dict[str, Any]:
+    """Return the ``audit`` job configuration from the CI workflow."""
     return cast("dict[str, Any]", _workflow()["jobs"]["audit"])
 
 
 def _legs() -> list[str]:
+    """Return the configured Python version matrix legs for the ``audit`` job."""
     return cast("list[str]", _job()["strategy"]["matrix"]["python-version"])
 
 
 def test_the_workflow_runs_on_every_push_and_pull_request_to_main() -> None:
+    """Verify CI triggers unconditionally on pushes to ``main`` and pull requests."""
     workflow = _workflow()
     # YAML 1.1 reads the bare key ``on`` as the boolean true.
     triggers = workflow[True]
@@ -141,6 +146,7 @@ def test_the_workflow_runs_on_every_push_and_pull_request_to_main() -> None:
 
 
 def test_the_audit_job_cannot_pass_without_running() -> None:
+    """Verify the ``audit`` job and its steps cannot be skipped or allowed to fail."""
     job = _job()
     assert not {"if", "continue-on-error", "needs"} & set(job)
     # The marker environments in this module describe the Linux runner.
@@ -151,6 +157,7 @@ def test_the_audit_job_cannot_pass_without_running() -> None:
 
 
 def test_every_committed_lock_is_audited_by_the_pinned_command() -> None:
+    """Verify every hash-pinned lock file has an exact blocking ``pip-audit`` step."""
     locks = _locks()
     assert AUDIT_LOCK in locks
     assert "requirements.txt" in locks
@@ -160,6 +167,7 @@ def test_every_committed_lock_is_audited_by_the_pinned_command() -> None:
 
 
 def test_no_lock_of_another_ecosystem_is_left_without_an_audit() -> None:
+    """Verify no foreign-ecosystem lock file is committed without audit coverage."""
     names = {Path(name).name for name in _tracked()}
     assert not names & OTHER_ECOSYSTEM_LOCKS
 
@@ -203,6 +211,7 @@ def test_a_pin_outside_the_legs_is_reported() -> None:
 
 
 def test_the_control_proves_that_the_audit_can_fail() -> None:
+    """Verify the advisory control lock is audited fail-closed and never installed."""
     assert _pins((ROOT / CONTROL).read_text(encoding="utf-8")) == [("urllib3==1.26.4", None)]
     [control] = [step for step in _job()["steps"] if "name" in step]
     script = control["run"]
