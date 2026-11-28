@@ -31,6 +31,9 @@ Contact: www.anulum.li | protoscience@anulum.li
   so the two legs together cover the supported Python range, and `tests/test_lock_audit.py` checks
   that. A control lock with published advisories must fail the audit, which shows that the job can
   fail and that the advisory database answered.
+- Root `SECURITY.md` documenting private vulnerability reporting, consumer verification of the
+  hash-pinned and attested `synapse-channel` release, and explicit pre-release integrity
+  dispositions with first-release activation conditions.
 
 ### Security
 
