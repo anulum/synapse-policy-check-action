@@ -165,7 +165,9 @@ def test_no_lock_of_another_ecosystem_is_left_without_an_audit() -> None:
 
 
 def test_the_legs_reach_every_pin_of_every_lock() -> None:
+    """Verify every hash-pinned requirement across all locks is covered by at least one leg."""
     legs = _legs()
+    assert legs == ["3.11", "3.13"]
     for lock in _locks():
         text = (ROOT / lock).read_text(encoding="utf-8")
         pins = _pins(text)
@@ -174,16 +176,26 @@ def test_the_legs_reach_every_pin_of_every_lock() -> None:
             assert _reached(marker, legs), f"{lock}: no leg audits {requirement} ; {marker}"
 
 
-def test_one_leg_alone_would_miss_a_pin_of_the_runtime_lock() -> None:
-    pins = _pins((ROOT / "requirements.txt").read_text(encoding="utf-8"))
-    for leg in _legs():
-        assert [pin for pin, marker in pins if not _reached(marker, [leg])], leg
+def test_one_leg_alone_would_miss_a_pin_of_a_committed_lock() -> None:
+    """Verify the multi-leg matrix is necessary: Python 3.13 alone misses a version-gated pin."""
+    pins = _pins((ROOT / AUDIT_LOCK).read_text(encoding="utf-8"))
+    missed_on_latest = [pin for pin, marker in pins if not _reached(marker, [_legs()[-1]])]
+    assert missed_on_latest
+    # Synthetic split markers at both ends of the 3.11..3.13 range require both legs.
+    [(early_req, early_marker)] = _pins("example==1.0 ; python_full_version < '3.12' \\\n")
+    [(late_req, late_marker)] = _pins("example==2.0 ; python_full_version >= '3.12' \\\n")
+    assert (early_req, late_req) == ("example==1.0", "example==2.0")
+    assert not _reached(early_marker, ["3.13"])
+    assert not _reached(late_marker, ["3.11"])
+    assert _reached(early_marker, ["3.11", "3.13"])
+    assert _reached(late_marker, ["3.11", "3.13"])
 
 
 def test_a_pin_outside_the_legs_is_reported() -> None:
+    """Verify platform-mismatched, patch-dependent, and unpinned requirements are rejected."""
     [(requirement, marker)] = _pins("colorama==0.4.6 ; sys_platform == 'win32' \\\n")
     assert requirement == "colorama==0.4.6"
-    assert not _reached(marker, ["3.10", "3.13"])
+    assert not _reached(marker, ["3.11", "3.13"])
     with pytest.raises(AssertionError, match="depends on the patch release"):
         _reached("python_full_version >= '3.13.4'", ["3.13"])
     with pytest.raises(AssertionError):

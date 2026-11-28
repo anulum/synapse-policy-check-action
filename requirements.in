@@ -1,1 +1,1 @@
-synapse-channel==0.99.35
+synapse-channel[encryption]==0.99.67

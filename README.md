@@ -35,21 +35,26 @@ steps:
 | Input | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `task` | yes | | Task id / subject label for the decision report. |
-| `policy` | yes | | Policy file (`.json`; `.toml` on Python 3.11+). |
+| `policy` | yes | | Policy file (`.json` or `.toml`; signed policies must be `.json`). |
 | `receipt-json` | yes | | Release receipt from `synapse release --receipt-json`. |
-| `enforce` | no | `"true"` | Fail the step when an enforcement-mode policy has a failing rule. `"false"` reports only. |
+| `enforce` | no | `"true"` | Fail the step when an enforcement-mode policy has a failing rule. Must be `"true"` or `"false"`; any other value exits `2`. |
 | `merkle-db` | no | `""` | Hub event store; recompute the receipt's coordination-log commitment against it. |
 | `trusted-signing-keys` | no | `""` | Trusted hub `.pub` keys, one path per line; require a valid signature over the commitment. |
+| `policy-trust-bundle` | no | `""` | Ed25519 trust bundle JSON; require a signed JSON policy from a trusted, unrevoked key before evaluating any rule. |
+| `min-policy-version` | no | `""` | Minimum integer `policy_version` accepted when `policy-trust-bundle` is set. |
 | `verify-attestation` | no | `"false"` | Also verify the GitHub build attestation of the SYNAPSE CHANNEL wheel before installing it. |
-| `python-version` | no | `"3.12"` | Python used to run the check (3.10 or later). |
+| `python-version` | no | `"3.12"` | Python used to run the check (3.11 or later). |
 
-The output `report` holds the JSON decision report. The step's exit status is that of
-`synapse policy-check`.
+The output `report` holds the JSON decision report (written to `GITHUB_OUTPUT` using a fresh random
+heredoc delimiter per invocation). The step's exit status is that of `synapse policy-check` (or `2`
+for invalid Action inputs).
 
 ## What is installed, and how it is checked
 
-- **Exact release.** `requirements.txt` pins `synapse-channel` and its only dependency,
-  `websockets`, to exact versions. Every file is pinned by SHA-256.
+- **Exact release.** `requirements.txt` pins `synapse-channel[encryption]` and its transitive
+  dependencies (`websockets`, `cryptography`, `cffi` and `pycparser`) to exact versions so
+  commitment-signature (`trusted-signing-keys`) and signed-policy (`policy-trust-bundle`)
+  verification work inside the isolated environment. Every file is pinned by SHA-256.
   - The Action downloads with `--require-hashes --only-binary=:all:`.
   - It installs with `--no-index` from that verified download only.
   - Any change on the index fails the step instead of installing something else.
@@ -68,25 +73,27 @@ The output `report` holds the JSON decision report. The step's exit status is th
   `"false"` fails the step. Attestation checking is planned to become the default at the next
   major version.
 - **No injection path.** Inputs reach the shell only through `env`, never through `${{ }}` inside
-  a script.
+  a script. Every CLI option binds its value directly (`--option=value`), the positional `task`
+  argument is passed after `--` so option-like task labels cannot invoke CLI flags, and `report`
+  is written to `GITHUB_OUTPUT` with a per-invocation random delimiter.
 
 ## Pinned release
 
 | Action | SYNAPSE CHANNEL | Wheel SHA-256 | Source commit |
 | --- | --- | --- | --- |
-| unreleased | 0.99.35 | `2cacb09dc8a076901b04ae152e6cebf0dd27823b93261c42e3558a318e348709` | `073221db0a797f40f6a207909a8ee1983efd163e` |
+| unreleased | 0.99.67 | `6f20be963c4e6a36ef625561ce607d1b86f27fe388e7e85fe8f5367d6dbca7c1` | `e30cc01a7163e02da9df3b43a4d15b30b7f5199a` |
 
 ## Maintaining the pin
 
 1. Set the new version in `requirements.in` and regenerate the lock:
-   `uv pip compile requirements.in --universal --generate-hashes --python-version 3.10 --no-header --no-annotate -o requirements.txt`
+   `uv pip compile requirements.in --universal --generate-hashes --python-version 3.11 --no-header --no-annotate -o requirements.txt`
    (keep the two comment lines at the top).
 2. Set `CORE_TAG` and `CORE_COMMIT` in `action.yml` to the release tag and the commit it points at.
 3. Run `pytest`. The tests check:
    - the lock hashes against PyPI;
    - the commit against the GitHub tag;
    - the real attestation, including two negative controls;
-   - the Action's steps end to end.
+   - the Action's steps end to end, including signed receipts and signed policies.
 
 ## Dependency audit
 
@@ -95,11 +102,10 @@ CI audits every committed lock against the advisory database on each push and pu
 and `.github/requirements/requirements-audit.txt`. A finding fails the job; there is no severity
 threshold.
 
-`pip-audit` skips a pin whose environment marker is false on the interpreter it runs on.
-`requirements.txt` is a universal lock with one `websockets` pin for Python 3.10 and another for
-3.11 and later, so the job runs on Python 3.10 and on 3.13. `tests/test_lock_audit.py` reads the
-locks and fails when a pin is reached by no leg, when a lock has no audit step, or when an audit
-command changes.
+`pip-audit` skips a pin whose environment marker is false on the interpreter it runs on. The audit
+job runs on Python 3.11 and on 3.13, covering the ends of the supported Python range.
+`tests/test_lock_audit.py` reads the locks and fails when a pin is reached by no leg, when a lock
+has no audit step, or when an audit command changes.
 
 To add a lock, commit it and add one audit step for it. To update the audit tool, run the command
 in the first line of `.github/requirements/requirements-audit.txt` with `--upgrade`.

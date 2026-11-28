@@ -19,15 +19,15 @@ inputs:
     description: Task id / subject label for the decision report.
     required: true
   policy:
-    description: Path to the policy file (.json always; .toml on Python 3.11+).
+    description: Path to the policy file (.json or .toml; signed policies must be .json).
     required: true
   receipt-json:
     description: Path to the release-receipt JSON (from `synapse release --receipt-json`).
     required: true
   enforce:
     description: >-
-      Exit non-zero when an enforcement-mode policy has a failing rule. The
-      default gates the job; set "false" for an advisory, report-only run.
+      Exit non-zero when an enforcement-mode policy has a failing rule. Must be
+      "true" or "false"; any other value fails closed.
     required: false
     default: "true"
   merkle-db:
@@ -44,6 +44,18 @@ inputs:
       trusted key's signature verifies over the receipt's commitment.
     required: false
     default: ""
+  policy-trust-bundle:
+    description: >-
+      Ed25519 trust bundle JSON; requires the policy file to be a signed JSON
+      policy from a trusted, unrevoked key and fails closed before evaluating
+      any rule.
+    required: false
+    default: ""
+  min-policy-version:
+    description: >-
+      Minimum integer policy_version accepted when policy-trust-bundle is set.
+    required: false
+    default: ""
   verify-attestation:
     description: >-
       Also verify the GitHub build attestation of the pinned synapse-channel
@@ -54,7 +66,7 @@ inputs:
     required: false
     default: "false"
   python-version:
-    description: Python version to run the check with.
+    description: Python version to run the check with (3.11 or later).
     required: false
     default: "3.12"
 
@@ -95,8 +107,8 @@ runs:
         WHEELS: ${{ steps.download.outputs.wheels }}
         GH_TOKEN: ${{ github.token }}
         CORE_REPOSITORY: anulum/synapse-channel
-        CORE_TAG: v0.99.35
-        CORE_COMMIT: 073221db0a797f40f6a207909a8ee1983efd163e
+        CORE_TAG: v0.99.67
+        CORE_COMMIT: e30cc01a7163e02da9df3b43a4d15b30b7f5199a
       run: |
         set -euo pipefail
         case "$VERIFY_ATTESTATION" in
@@ -143,6 +155,7 @@ runs:
       id: check
       shell: bash
       env:
+        BASE_PYTHON: ${{ steps.python.outputs.python-path }}
         SYNAPSE: ${{ steps.install.outputs.synapse }}
         CHECK_TASK: ${{ inputs.task }}
         CHECK_POLICY: ${{ inputs.policy }}
@@ -150,25 +163,56 @@ runs:
         CHECK_ENFORCE: ${{ inputs.enforce }}
         CHECK_MERKLE_DB: ${{ inputs.merkle-db }}
         CHECK_TRUSTED_KEYS: ${{ inputs.trusted-signing-keys }}
+        CHECK_POLICY_TRUST_BUNDLE: ${{ inputs.policy-trust-bundle }}
+        CHECK_MIN_POLICY_VERSION: ${{ inputs.min-policy-version }}
       run: |
-        args=(policy-check "$CHECK_TASK" --policy "$CHECK_POLICY" --receipt-json "$CHECK_RECEIPT" --json)
-        if [ "$CHECK_ENFORCE" = "true" ]; then
-          args+=(--enforce)
+        set -euo pipefail
+        if [ -z "$CHECK_TASK" ]; then
+          echo "task must not be empty." >&2
+          exit 2
         fi
+        if [ -z "$CHECK_POLICY" ]; then
+          echo "policy must not be empty." >&2
+          exit 2
+        fi
+        if [ -z "$CHECK_RECEIPT" ]; then
+          echo "receipt-json must not be empty." >&2
+          exit 2
+        fi
+        args=(policy-check "--policy=$CHECK_POLICY" "--receipt-json=$CHECK_RECEIPT" --json)
+        case "$CHECK_ENFORCE" in
+          true) args+=(--enforce) ;;
+          false) ;;
+          *) echo "enforce must be \"true\" or \"false\", got \"$CHECK_ENFORCE\"." >&2; exit 2 ;;
+        esac
         if [ -n "$CHECK_MERKLE_DB" ]; then
-          args+=(--merkle-db "$CHECK_MERKLE_DB")
+          args+=("--merkle-db=$CHECK_MERKLE_DB")
         fi
         while IFS= read -r key; do
-          [ -n "$key" ] && args+=(--trusted-signing-key "$key")
+          key="${key%$'\r'}"
+          if [ -n "$key" ]; then
+            args+=("--trusted-signing-key=$key")
+          fi
         done <<< "$CHECK_TRUSTED_KEYS"
+        if [ -n "$CHECK_POLICY_TRUST_BUNDLE" ]; then
+          args+=("--policy-trust-bundle=$CHECK_POLICY_TRUST_BUNDLE")
+        fi
+        if [ -n "$CHECK_MIN_POLICY_VERSION" ]; then
+          args+=("--min-policy-version=$CHECK_MIN_POLICY_VERSION")
+        fi
+        args+=(-- "$CHECK_TASK")
         set +e
         report="$("$SYNAPSE" "${args[@]}")"
         status=$?
         set -e
         printf '%s\n' "$report"
+        delimiter="SYNAPSE_POLICY_REPORT_$("$BASE_PYTHON" -c 'import secrets; print(secrets.token_hex(16))')"
+        while printf '%s\n' "$report" | grep -Fq -- "$delimiter"; do
+          delimiter="SYNAPSE_POLICY_REPORT_$("$BASE_PYTHON" -c 'import secrets; print(secrets.token_hex(16))')"
+        done
         {
-          echo "report<<SYNAPSE_POLICY_REPORT"
+          printf 'report<<%s\n' "$delimiter"
           printf '%s\n' "$report"
-          echo "SYNAPSE_POLICY_REPORT"
+          printf '%s\n' "$delimiter"
         } >> "$GITHUB_OUTPUT"
         exit "$status"
