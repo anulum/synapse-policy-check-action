@@ -9,6 +9,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # SYNAPSE policy check
 
+<p align="center">
+  <img src="docs/assets/synapse_policy_check_header.png" width="1280" alt="SYNAPSE POLICY CHECK — CI policy gate for SYNAPSE CHANNEL release receipts">
+</p>
+
 A GitHub Action that checks a [SYNAPSE CHANNEL](https://github.com/anulum/synapse-channel)
 release receipt against a policy file. It can also check the receipt's Merkle commitment and
 signature.
